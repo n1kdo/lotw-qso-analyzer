@@ -8,9 +8,9 @@ only to analyze it.
 """
 
 __author__ = 'Jeffrey B. Otterson, N1KDO'
-__copyright__ = 'Copyright 2020, 2021, 2023 Jeffrey B. Otterson'
+__copyright__ = 'Copyright 2020, 2021, 2023, 2026 Jeffrey B. Otterson'
 __license__ = 'Simplified BSD'
-__version__ = '0.05'
+__version__ = '0.06'
 
 import argparse
 import logging
@@ -165,6 +165,9 @@ def main():
             if unsaved_changes:
                 print('WARNING: you have unsaved in-memory changes from option 2 (update) and/or option 5 (combine cards).')
                 print('         They are NOT on disk; choose option 4 (Save) before exiting to keep them.')
+                confirm = input('Exit anyway and abandon these changes? (y/N) ')
+                if confirm.strip().lower() not in ('y', 'yes'):
+                    continue
             exit()
         elif choice == '1':
             password = get_password(password)
