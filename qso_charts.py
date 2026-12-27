@@ -1,4 +1,4 @@
-import datetime
+from datetime import date, datetime, timedelta
 import logging
 import numpy as np
 from matplotlib.dates import DateFormatter, YearLocator, MonthLocator, DayLocator, HourLocator, date2num
@@ -19,7 +19,7 @@ BG = 'w'
 
 class QsoChart:
 
-    def __init__(self, title='untitled', filename=None, tight_layout=True):
+    def __init__(self, title:str = 'untitled', filename:str|None = None, tight_layout=True):
         self.title = title
         self.filename = filename
         self.bin_data = None
@@ -34,7 +34,7 @@ class QsoChart:
             self.fig = plt.Figure(figsize=(self.WIDTH_INCHES, self.HEIGHT_INCHES), dpi=100, tight_layout=True)
         else:
             self.fig = plt.Figure(figsize=(self.WIDTH_INCHES, self.HEIGHT_INCHES), dpi=100)
-        dts = datetime.datetime.now().strftime('%Y-%m-%d')
+        dts = datetime.now().strftime('%Y-%m-%d')
         self.fig.text(1.0, 0.0, dts, fontsize=12, color='black',
                       ha='right', va='bottom', transform=self.fig.transFigure)
         return
@@ -52,7 +52,6 @@ class QsoChart:
 
 
 class BinnedQSOData:
-
     def __init__(self, first_datetime, last_datetime):
         # bin labels are built with utcfromtimestamp(), so the input
         # datetimes must be timezone-aware (UTC); naive ones would silently
@@ -85,7 +84,7 @@ class BinnedQSOData:
         self.data = []
         for i in range(self.num_bins):
             ts = self.offset + i * self.bin_size
-            dt = datetime.datetime.utcfromtimestamp(ts)
+            dt = datetime.utcfromtimestamp(ts)
             self.data.append({'datetime': dt})
         logging.info(f'num_days = {self.num_days}')
         logging.info(f'num_bins = {self.num_bins}')
@@ -111,7 +110,8 @@ class BinnedQSOChart(QsoChart):
     plot_dates_start = None
     plot_dates_end = None
 
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None, max_y=0):
+    def __init__(self, bin_data, title:str, filename:str|None = None,
+                 start_date:date|None = None, end_date:date|None = None, max_y: int = 0):
         super().__init__(title, filename, True)
         self.bin_data = bin_data
         self.start_date = start_date
@@ -125,7 +125,7 @@ class BinnedQSOChart(QsoChart):
         if end_date is None:
             bins_end_date = self.bin_data.data[-1].get('datetime')
             if bins_end_date is not None:
-                end_date = bins_end_date.date() + datetime.timedelta(days=1)  # get one more day
+                end_date = bins_end_date.date() + timedelta(days=1)  # get one more day
 
         range_start_date = date2num(bin_data.data[0]['datetime'])
         range_end_date = date2num(bin_data.data[-1]['datetime'])
@@ -169,7 +169,8 @@ class BinnedQSOChart(QsoChart):
 
 
 class QSOsByDateChart(BinnedQSOChart):
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+    def __init__(self, bin_data, title:str, filename:str|None=None,
+                 start_date:date|None = None, end_date:date|None = None):
         logging.info(f'drawing QSOsByDateChart "{title}" to {filename}.')
         # calculate some data before setting up the chart...
         last_bin = bin_data.data[-1]
@@ -256,7 +257,8 @@ class DXCCQSOsChart(BinnedQSOChart):
 
 
 class VuccFfmaQSOsChart(BinnedQSOChart):
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+    def __init__(self, bin_data, title:str, filename:str|None = None,
+                 start_date:date|None = None, end_date:date|None = None):
         logging.info(f'drawing VuccFfmaQSOsChart "{title}" to {filename}.')
         # calculate some data before setting up the chart...
         total_vucc_data = []
@@ -268,7 +270,6 @@ class VuccFfmaQSOsChart(BinnedQSOChart):
 
         number_vucc = bin_data.data[-1]['total_vucc']
         number_ffma = bin_data.data[-1]['total_ffma']
-
 
         limit_factor = 500
         limit = (int(number_vucc / limit_factor) + 1) * limit_factor
@@ -311,7 +312,8 @@ class VuccFfmaQSOsChart(BinnedQSOChart):
 
 
 class ChallengeBandsByDateChart(BinnedQSOChart):
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+    def __init__(self, bin_data, title:str, filename:str|None =None,
+                 start_date:date|None = None, end_date:date|None = None):
         logging.info(f'drawing ChallengeBandsByDateChart "{title}" to {filename}.')
         # calculate some data before setting up the chart...
         challenge_bands = ['160M', '80M', '40M', '30M', '20M', '17M', '15M', '12M', '10M', '6M']
@@ -383,8 +385,26 @@ def coarsen_bins(plot_dates, series, max_bins=MAX_BAR_CHART_BINS):
     return new_dates, out
 
 
+def bin_width_days(plot_dates, base_bin_days=1.0):
+    """Bar width of one (possibly coarsened) bin, in days.
+
+    Consecutive bins may be a week apart (weekly bins) or several weeks
+    apart after coarsening, so the median gap between consecutive dates
+    is the true bin pitch. Bars are drawn slightly narrower than the pitch
+    so adjacent bars never touch or overlap.
+    """
+    if len(plot_dates) < 2:
+        return base_bin_days * 0.9
+    diffs = np.diff(np.asarray(plot_dates).astype('datetime64[D]').astype(np.int64))
+    diffs = diffs[diffs > 0]
+    if len(diffs) == 0:
+        return base_bin_days * 0.9
+    return float(np.median(diffs)) * 0.9
+
+
 class QSOsRateChart(BinnedQSOChart):
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+    def __init__(self, bin_data, title:str, filename:str|None = None,
+                 start_date:date|None = None, end_date:date|None = None):
         logging.info(f'drawing QSOsRateChart "{title}" to {filename}.')
         # calculate some data before setting up the chart...
         # Filter data first
@@ -407,18 +427,19 @@ class QSOsRateChart(BinnedQSOChart):
 
         colors = ['#ff3333', '#cccc00', '#009900', '#000099']
         labels = ['DXCC Entity', 'Challenge', 'Confirmed', 'Logged']
-        # stacked bars: one fill_between (single PolyCollection) per series
-        # instead of one Rectangle patch per bin.
+        # stacked bars: one ax.bar (single Rectangle collection) per series,
+        # each bar centered on its bin's date.
+        width = np.timedelta64(max(1, int(round(bin_width_days(plot_dates)))), 'D')
         offset = np.zeros(len(plot_dates))
         for key, color, label in zip(('new_dxcc', 'challenge', 'confirmed', 'worked'), colors, labels):
             values = series[key]
-            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=color, label=label)
+            self.ax.bar(plot_dates, values, bottom=offset, width=width,
+                        color=color, label=label)
             offset += values
 
         legend = self.ax.legend(loc='upper left', numpoints=1, facecolor=BG, edgecolor=FG)
         for text in legend.get_texts():
             text.set_color(FG)
-
         self.save_chart()
 
 
@@ -449,11 +470,14 @@ class QSOsByBandRateChart(BinnedQSOChart):
 
         super().__init__(bin_data, title, filename, start_date, end_date, maxy)
 
-        # stacked bars: one fill_between (single PolyCollection) per band
+        # stacked bars: one ax.bar (single Rectangle collection) per band,
+        # each bar centered on its bin's date.
+        width = np.timedelta64(max(1, int(round(bin_width_days(plot_dates)))), 'D')
         offset = np.zeros(len(plot_dates))
         for i in range(0, len(challenge_bands)):
             values = series[challenge_bands[i]]
-            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=colors[i], label=challenge_bands[i])
+            self.ax.bar(plot_dates, values, bottom=offset, width=width,
+                        color=colors[i], label=challenge_bands[i])
             offset += values
 
         legend = self.ax.legend(loc='upper left', numpoints=1, facecolor=BG, edgecolor=FG)
@@ -463,8 +487,9 @@ class QSOsByBandRateChart(BinnedQSOChart):
         self.save_chart()
 
 
-class QSOsByAdifModeRateChart(BinnedQSOChart):
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+class QSOsByLotwModeGroupRateChart(BinnedQSOChart):
+    def __init__(self, bin_data, title:str, filename:str|None = None,
+                 start_date:date|None = None, end_date:date|None = None):
         logging.info(f'drawing QSOsByAdifModeRateChart "{title}" to {filename}.')
         # calculate some data before setting up the chart...
         colors = ['r', 'g', 'c', 'b']
@@ -474,8 +499,23 @@ class QSOsByAdifModeRateChart(BinnedQSOChart):
             if (start_date is None or bin_dict['datetime'].date() >= start_date)
             and (end_date is None or bin_dict['datetime'].date() <= end_date)
         ]
+
+        modes_count : dict[str, int] = {}
+        for mode in adif.LOTW_MODE_GROUPS:
+            modes_count[mode] = 0
+
+        for bin_dict in filtered:
+            for mode in adif.LOTW_MODE_GROUPS:
+                modes_count[mode] += bin_dict[mode]
+
+        for mode in adif.LOTW_MODE_GROUPS:
+            if modes_count[mode] == 0:
+                del modes_count[mode]
+
+        filtered_modes = sorted(modes_count, key=modes_count.get, reverse=True)
+
         plot_dates = [np.datetime64(bin_dict['datetime'].date()) for bin_dict in filtered]
-        series = {mode: [bin_dict[mode] for bin_dict in filtered] for mode in adif.LOTW_MODE_GROUPS}
+        series = {mode: [bin_dict[mode] for bin_dict in filtered] for mode in filtered_modes}
         plot_dates, series = coarsen_bins(plot_dates, series)
 
         if plot_dates:
@@ -488,11 +528,14 @@ class QSOsByAdifModeRateChart(BinnedQSOChart):
 
         super().__init__(bin_data, title, filename, start_date, end_date, maxy)
 
-        # stacked bars: one fill_between (single PolyCollection) per mode
+        # stacked bars: one ax.bar (single Rectangle collection) per mode,
+        # each bar centered on its bin's date.
+        width = np.timedelta64(max(1, int(round(bin_width_days(plot_dates)))), 'D')
         offset = np.zeros(len(plot_dates))
-        for i in range(0, len(adif.LOTW_MODE_GROUPS)):
-            values = series[adif.LOTW_MODE_GROUPS[i]]
-            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=colors[i], label=adif.LOTW_MODE_GROUPS[i])
+        for i in range(0, len(filtered_modes)):
+            values = series[filtered_modes[i]]
+            self.ax.bar(plot_dates, values, bottom=offset, width=width,
+                        color=colors[i], label=filtered_modes[i])
             offset += values
 
         legend = self.ax.legend(loc='upper left', numpoints=1, facecolor=BG, edgecolor=FG)
@@ -501,8 +544,10 @@ class QSOsByAdifModeRateChart(BinnedQSOChart):
 
         self.save_chart()
 
+
 class QSOsByQSOModeRateChart(BinnedQSOChart):
-    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+    def __init__(self, bin_data, title:str, filename:str|None = None,
+                 start_date:date|None = None, end_date:date|None = None):
         logging.info(f'drawing QSOsByQSOModeRateChart "{title}" to {filename}.')
         colors = [
             "#1f77b4",  # Muted Blue
@@ -530,8 +575,23 @@ class QSOsByQSOModeRateChart(BinnedQSOChart):
             if (start_date is None or bin_dict['datetime'].date() >= start_date)
             and (end_date is None or bin_dict['datetime'].date() <= end_date)
         ]
+
+        modes_count = {}
+        for mode in adif.QSO_MODES:
+            modes_count[mode] = 0
+
+        for bin_dict in filtered:
+            for mode in adif.QSO_MODES:
+                modes_count[mode] += bin_dict['qso_mode_' + mode]
+
+        for mode in adif.QSO_MODES:
+            if modes_count[mode] == 0:
+                del modes_count[mode]
+
+        filtered_modes = sorted(modes_count, key=modes_count.get, reverse=True)
+
         plot_dates = [np.datetime64(bin_dict['datetime'].date()) for bin_dict in filtered]
-        series = {mode: [bin_dict['qso_mode_' + mode] for bin_dict in filtered] for mode in adif.QSO_MODES}
+        series = {mode: [bin_dict['qso_mode_' + mode] for bin_dict in filtered] for mode in filtered_modes}
         plot_dates, series = coarsen_bins(plot_dates, series)
 
         if plot_dates:
@@ -544,17 +604,19 @@ class QSOsByQSOModeRateChart(BinnedQSOChart):
 
         super().__init__(bin_data, title, filename, start_date, end_date, maxy)
 
-        # stacked bars: one fill_between (single PolyCollection) per mode
+        # stacked bars: one ax.bar (single Rectangle collection) per mode,
+        # each bar centered on its bin's date.
+        width = np.timedelta64(max(1, int(round(bin_width_days(plot_dates)))), 'D')
         offset = np.zeros(len(plot_dates))
-        for i in range(0, len(adif.QSO_MODES)):
-            values = series[adif.QSO_MODES[i]]
-            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=colors[i], label=adif.QSO_MODES[i])
+        for i in range(0, len(filtered_modes)):
+            values = series[filtered_modes[i]]
+            self.ax.bar(plot_dates, values, bottom=offset, width=width,
+                        color=colors[i], label=filtered_modes[i])
             offset += values
 
         legend = self.ax.legend(loc='upper left', numpoints=1, facecolor=BG, edgecolor=FG)
         for text in legend.get_texts():
             text.set_color(FG)
-
         self.save_chart()
 
 
@@ -572,7 +634,8 @@ def grid_square_box(grid):
 
 
 class QSOsMap(QsoChart):
-    def __init__(self, qsos, title, filename=None, start_date=None, end_date=None, confirmed_only=True):
+    def __init__(self, qsos, title:str, filename:str|None=None,
+                 start_date:date|None = None, end_date:date|None = None, confirmed_only : bool = True):
         logging.info(f'drawing QSOsMap "{title}" to {filename}.')
         super().__init__(title, filename, tight_layout=False)
         grids = {}
@@ -581,7 +644,7 @@ class QSOsMap(QsoChart):
         for qso in qsos:
             if start_date is not None or end_date is not None:
                 qso_timestamp = qso.get('app_lotw_qso_timestamp')
-                if isinstance(qso_timestamp, datetime.datetime):
+                if isinstance(qso_timestamp, datetime):
                     qso_date = qso_timestamp.date()
                 else:
                     qso_date_string = qso.get('qso_date')

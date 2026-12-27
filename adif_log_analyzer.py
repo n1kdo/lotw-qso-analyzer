@@ -6,7 +6,7 @@ script can collect the data from LoTW for you, optionally saving the ADIF.
 
 LICENSE:
 
-Copyright (c) 2017 - 2021, Jeffrey B. Otterson, N1KDO
+Copyright (c) 2017 - 2026, Jeffrey B. Otterson, N1KDO
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -32,18 +32,19 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
 import argparse
-import datetime
+from datetime import date, datetime, timedelta, time, timezone
+
 import logging
 import os
-import time
+# import time
 
 import adif
 import qso_charts
 
 __author__ = 'Jeffrey B. Otterson, N1KDO'
-__copyright__ = 'Copyright 2017 - 2024 Jeffrey B. Otterson'
+__copyright__ = 'Copyright 2017 - 2026 Jeffrey B. Otterson'
 __license__ = 'Simplified BSD'
-__version__ = '0.12.01'
+__version__ = '26.12.27'
 
 FFMA_GRIDS = ['CM79', 'CM86', 'CM87', 'CM88', 'CM89', 'CM93', 'CM94', 'CM95', 'CM96', 'CM97', 'CM98', 'CM99',
               'CN70', 'CN71', 'CN72', 'CN73', 'CN74', 'CN75', 'CN76', 'CN77', 'CN78', 'CN80', 'CN81', 'CN82',
@@ -90,13 +91,13 @@ FFMA_GRIDS = ['CM79', 'CM86', 'CM87', 'CM88', 'CM89', 'CM93', 'CM94', 'CM95', 'C
 charts_dir = 'charts/'
 
 
-def date_range(start_date, end_date):
+def date_range(start_date:date, end_date:date):
     for n in range(int((end_date - start_date).days)):
-        yield start_date + datetime.timedelta(n)
+        yield start_date + timedelta(n)
 
 
-def convert_qso_date(d):
-    return datetime.date(int(d[0:4]), int(d[4:6]), int(d[6:8]))
+def convert_qso_date(d:str):
+    return date(int(d[0:4]), int(d[4:6]), int(d[6:8]))
 
 
 def input1(prompt):
@@ -118,7 +119,7 @@ def get_yes_no(prompt, default=None):
                 return default
 
 
-def crunch_data(qso_list):
+def crunch_data(qso_list, start_datetime:datetime|None= None, end_datetime:datetime|None=None):
     #    print_csv_data = get_yes_no('Show CSV data for Excel [y/N] : ', False)
     logging.debug('crunch_data')
     logging.info('%5d total LoTW QSOs' % len(qso_list))
@@ -134,22 +135,32 @@ def crunch_data(qso_list):
                 qso_time = '120000'  # if no date, make midday
             qso_iso_date = qso_date[0:4] + '-' + qso_date[4:6] + '-' + qso_date[6:8]
             qso_iso_date += 'T' + qso_time[0:2] + ':' + qso_time[2:4] + ':' + qso_time[4:6] + '+00:00'
-            dt = datetime.datetime.fromisoformat(qso_iso_date)
+            dt = datetime.fromisoformat(qso_iso_date)
             qso['app_lotw_qso_timestamp'] = dt
             # could/should create this here if missing
         else:
             if isinstance(app_lotw_qso_timestamp, str):
                 app_lotw_qso_timestamp = app_lotw_qso_timestamp.replace('Z', '+00:00')
-                qso['app_lotw_qso_timestamp'] = datetime.datetime.fromisoformat(app_lotw_qso_timestamp)
-            elif not isinstance(app_lotw_qso_timestamp, datetime.datetime):
+                qso['app_lotw_qso_timestamp'] = datetime.fromisoformat(app_lotw_qso_timestamp)
+            elif not isinstance(app_lotw_qso_timestamp, datetime):
                 logging.error(f'app_lotw_qso_timestamp is of type {type(app_lotw_qso_timestamp)}')
 
+    # narrow date range
+    if start_datetime is not None and end_datetime is not None:
+        filtered_qsos = [qso for qso in qso_list if start_datetime <= qso['app_lotw_qso_timestamp'] <= end_datetime]
+    elif start_datetime is not None and end_datetime is None:
+        filtered_qsos = [qso for qso in qso_list if start_datetime <= qso['app_lotw_qso_timestamp']]
+    elif start_datetime is None and end_datetime is not None:
+        filtered_qsos = [qso for qso in qso_list if qso['app_lotw_qso_timestamp'] <= end_datetime]
+    else:
+        filtered_qsos = [qso for qso in qso_list]
+
     # sort list of QSOs into ascending range by qso_date
-    qso_list.sort(key=lambda q: q['app_lotw_qso_timestamp'])
+    filtered_qsos.sort(key=lambda q: q['app_lotw_qso_timestamp'])
 
     # now this can be binned.
-    first_datetime = qso_list[0]['app_lotw_qso_timestamp']
-    last_datetime = qso_list[-1]['app_lotw_qso_timestamp']
+    first_datetime = filtered_qsos[0]['app_lotw_qso_timestamp']
+    last_datetime = filtered_qsos[-1]['app_lotw_qso_timestamp']
 
     # always start on a day boundary
     first_datetime = first_datetime.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -189,7 +200,7 @@ def crunch_data(qso_list):
         for key_name in key_names:
             bin_data.data[i][key_name] = 0
 
-    for qso in qso_list:
+    for qso in filtered_qsos:
         app_lotw_qso_timestamp = qso.get('app_lotw_qso_timestamp')
         bin_num = bin_data.get_bin(app_lotw_qso_timestamp)
         bin_dict = bin_data.data[bin_num]
@@ -452,7 +463,7 @@ def crunch_data(qso_list):
     return bin_data
 
 
-def draw_charts(qso_list, callsign, start_date=None, end_date=None):
+def draw_charts(qso_list, callsign : str, start_date=None, end_date=None):
     logging.debug('draw_charts')
     if not qso_list:
         logging.warning(f'no QSOs to chart for {callsign}; skipping charts')
@@ -460,7 +471,9 @@ def draw_charts(qso_list, callsign, start_date=None, end_date=None):
     callsign = callsign.upper()
     file_callsign = charts_dir + callsign.replace('/', '-')
     logging.info('crunching QSO data')
-    bin_data = crunch_data(qso_list)
+    start_datetime = datetime.combine(start_date, time(0,0), tzinfo=timezone.utc) if start_date is not None else None
+    end_datetime = datetime.combine(end_date, time(23,59,59), tzinfo=timezone.utc) if end_date is not None else None
+    bin_data = crunch_data(qso_list, start_datetime, end_datetime)
 
     # now draw the charts
     print('drawing QSOs by Date chart')
@@ -506,11 +519,11 @@ def draw_charts(qso_list, callsign, start_date=None, end_date=None):
                                    end_date=end_date)
 
     print('drawing QSO Rate by LoTW Mode Group chart')
-    qso_charts.QSOsByAdifModeRateChart(bin_data,
-                                       callsign + ' QSO Rate by LoTW Mode Group',
-                                       file_callsign + '_qsos_lotw_mode_group_rate.png',
-                                       start_date=start_date,
-                                       end_date=end_date)
+    qso_charts.QSOsByLotwModeGroupRateChart(bin_data,
+                                            callsign + ' QSO Rate by LoTW Mode Group',
+                                            file_callsign + '_qsos_lotw_mode_group_rate.png',
+                                            start_date=start_date,
+                                            end_date=end_date)
 
     print('drawing QSO Rate by QSO Mode chart')
     qso_charts.QSOsByQSOModeRateChart(bin_data,
@@ -590,10 +603,10 @@ def main():
             # now produce marathon output
             marathon_qso_list = []
             callsign = callsign + f'_{year_int:04d}'
-            start_date = datetime.datetime.strptime(f'{year_int:04d}0101', '%Y%m%d').date()
-            end_date = datetime.datetime.strptime(f'{year_int+1:04d}0101', '%Y%m%d').date()
+            start_date = datetime.strptime(f'{year_int:04d}0101', '%Y%m%d').date()
+            end_date = datetime.strptime(f'{year_int+1:04d}0101', '%Y%m%d').date()
             for qso in qso_list:
-                qso_date = datetime.datetime.strptime(qso['qso_date'], '%Y%m%d').date()
+                qso_date = datetime.strptime(qso['qso_date'], '%Y%m%d').date()
                 if start_date <= qso_date < end_date:
                     marathon_qso_list.append(qso)
             draw_charts(marathon_qso_list, callsign, start_date=start_date, end_date=end_date)

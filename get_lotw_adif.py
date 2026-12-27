@@ -10,15 +10,18 @@ only to analyze it.
 __author__ = 'Jeffrey B. Otterson, N1KDO'
 __copyright__ = 'Copyright 2020, 2021, 2023, 2026 Jeffrey B. Otterson'
 __license__ = 'Simplified BSD'
-__version__ = '0.06'
+__version__ = '0.07'
 
 import argparse
 import logging
 import os.path
 import time
+from datetime import date, datetime
+
 
 import adif
 import adif_log_analyzer
+from adif_log_analyzer import convert_qso_date
 
 
 def get_file_date_size(filename):
@@ -39,7 +42,7 @@ def show_file_info(filename):
 
 
 def menu():
-    valid_choices = '0123456'
+    valid_choices = '01234567'
     while True:
         print('1. Download complete LoTW ADIF')
         print('2. Download updates to existing LoTW ADIF')
@@ -47,6 +50,7 @@ def menu():
         print('4. Save current LoTW ADIF')
         print('5. Merge LoTW and DXCC QSLs into combined ADIF')
         print('6. Draw the charts from this data')
+        print('7. Draw the charts from this data for a date range')
         print('0. Exit this program')
         print()
         choice = input('Your Choice? ')
@@ -62,6 +66,17 @@ def get_password(password):
         password = input('Enter your LoTW Password: ')
         if password is not None and len(password) >= 6:
             return password
+
+
+def get_date(prompt:str, default:date|None=None):
+    date_str = input(f'{prompt} (YYYY-MM-DD) [default: {default}]: ')
+    if date_str == '':
+        return default
+    try:
+        return datetime.strptime(date_str, '%Y-%m-%d').date()
+    except ValueError:
+        print('invalid date format')
+        return get_date(prompt, default)
 
 
 def main():
@@ -144,7 +159,7 @@ def main():
         print('---------------------------------------')
         show_file_info(lotw_adif_file_name)
         if lotw_header is not None:
-            print('{} QSOs'.format(len(lotw_qsos)))
+            print(f'{len(lotw_qsos)} QSOs')
             last_qso_date = lotw_header.get('app_lotw_lastqsorx')
             if last_qso_date is not None:
                 print('Last QSO Received {}'.format(last_qso_date))
@@ -158,8 +173,12 @@ def main():
             if dxcc_record_updated is not None:
                 print('DXCC Record Updated {}'.format(dxcc_record_updated))
             #  print(dxcc_qsls_header)
-            print('{} DXCC QSL Cards'.format(len(dxcc_qsl_cards)))
+            print(f'{len(dxcc_qsl_cards)} DXCC QSL Cards')
         print('---------------------------------------')
+        first_date = convert_qso_date(lotw_qsos[0]['qso_date'])
+        last_date = convert_qso_date(lotw_qsos[-1]['qso_date'])
+        print(f'first date: {first_date}')
+        print(f'last date: {last_date}')
         choice = menu()
         if choice == '0':
             if unsaved_changes:
@@ -222,7 +241,6 @@ def main():
                                 lotw_header['app_lotw_lastqsl'] = new_lotw_qsls_header.get('app_lotw_lastqsl')
                 except Exception as ex:
                     logging.error(f'error during LoTW update: {ex}')
-
         elif choice == '3':
             password = get_password(password)
             new_dxcc_header, new_dxcc_cards = adif.get_qsl_cards(login_callsign, password, dxcc_qsls_file_name)
@@ -244,6 +262,12 @@ def main():
                 unsaved_changes = True
         elif choice == '6':
             adif_log_analyzer.draw_charts(lotw_qsos, callsign)
+        elif choice == '7':
+            first_date = get_date('first date', first_date)
+            last_date = get_date('last date', last_date)
+            adif_log_analyzer.draw_charts(lotw_qsos, callsign, first_date, last_date)
+        else:
+            print('invalid choice')
 
 
 if __name__ == '__main__':
