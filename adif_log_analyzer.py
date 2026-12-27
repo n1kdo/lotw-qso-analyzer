@@ -123,8 +123,7 @@ def crunch_data(qso_list):
     logging.debug('crunch_data')
     logging.info('%5d total LoTW QSOs' % len(qso_list))
     qso_date_cache = {}
-    # sort list of QSOs into ascending range by qso_date
-    # qso_list.sort(key=lambda q: q['qso_date'])
+    # make sure that the app_lotw_qso_timestamp is sane, so it can be used as a sort key.
     for qso in qso_list:
         app_lotw_qso_timestamp = qso.get('app_lotw_qso_timestamp')
         if app_lotw_qso_timestamp is None:
@@ -145,6 +144,7 @@ def crunch_data(qso_list):
             elif not isinstance(app_lotw_qso_timestamp, datetime.datetime):
                 logging.error(f'app_lotw_qso_timestamp is of type {type(app_lotw_qso_timestamp)}')
 
+    # sort list of QSOs into ascending range by qso_date
     qso_list.sort(key=lambda q: q['app_lotw_qso_timestamp'])
 
     # now this can be binned.
@@ -163,10 +163,10 @@ def crunch_data(qso_list):
     for band in adif.BANDS:
         total_counts[band] = 0
         total_counts['challenge_' + band] = 0
-        for mode in adif.MODES:
-            total_counts[f'{band}_{mode}'] = 0
-    for mode in adif.MODES:
-        total_counts[mode] = 0
+        for lotw_mode_group in adif.LOTW_MODE_GROUPS:
+            total_counts[f'{band}_{lotw_mode_group}'] = 0
+    for lotw_mode_group in adif.LOTW_MODE_GROUPS:
+        total_counts[lotw_mode_group] = 0
 
     unique_calls = {}  # call -> number of QSOs
     first_date = None
@@ -181,8 +181,10 @@ def crunch_data(qso_list):
     for band in adif.BANDS:
         key_names.append(band)
         key_names.append('challenge_' + band)
-    for mode in adif.MODES:
-        key_names.append(mode)
+    for lotw_mode_group in adif.LOTW_MODE_GROUPS:
+        key_names.append(lotw_mode_group)
+    for qso_mode in adif.QSO_MODES:
+        key_names.append('qso_mode_' + qso_mode)
     for i in range(0, bin_data.num_bins):
         for key_name in key_names:
             bin_data.data[i][key_name] = 0
@@ -216,12 +218,31 @@ def crunch_data(qso_list):
             dxcc_lookup_tuple = adif.dxcc_countries.get(qso_dxcc) or ('None', False)
             dxcc_name = dxcc_lookup_tuple[0]
             deleted = dxcc_lookup_tuple[1]
-            mode = qso.get('app_lotw_modegroup')
-            if mode is None:
-                mode = adif.adif_mode_to_lotw_modegroup(qso.get('mode'))
+            qso_mode = qso.get('mode')
+            lotw_mode_group = qso.get('app_lotw_modegroup')
+            if lotw_mode_group is None:
+                lotw_mode_group = adif.adif_mode_to_lotw_modegroup(qso.mode)
 
-            if mode not in adif.MODES:
-                logging.warning('unknown mode {} in qso:'.format(mode) + str(qso))
+            if lotw_mode_group not in adif.LOTW_MODE_GROUPS:
+                logging.warning(f'unknown lotw_mode_group {lotw_mode_group} in qso: ' + str(qso))
+
+            if qso_mode == 'DATA':
+                qso_mode = 'FT8'
+                qso['mode'] = qso_mode
+
+            if qso_mode is None:
+                if lotw_mode_group == "DATA":
+                    qso_mode = 'FT8'  # for a long time FT8 was logged as DATA.
+                    qso['mode'] = qso_mode
+                elif lotw_mode_group == 'PHONE':
+                    qso_mode = 'SSB'  # if it is phone, it is likely SSB
+                    qso['mode'] = qso_mode
+                else:
+                    logging.warning(f'qso mode None in qso: ' + str(qso))
+                    qso_mode = 'UNKNOWN'
+
+            if qso_mode not in adif.QSO_MODES:
+                logging.warning(f'unknown qso mode {qso_mode} in qso: ' + str(qso))
 
             if qso_dxcc is not None and qso_dxcc != '0' and deleted is False:
                 if confirmed == 1:
@@ -250,8 +271,8 @@ def crunch_data(qso_list):
                         }
                     dxcc_counts = dxcc_confirmed[qso_dxcc]
                     dxcc_counts['MIXED'] = dxcc_counts['MIXED'] + 1
-                    if mode in dxcc_counts:
-                        dxcc_counts[mode] = dxcc_counts[mode] + 1
+                    if lotw_mode_group in dxcc_counts:
+                        dxcc_counts[lotw_mode_group] = dxcc_counts[lotw_mode_group] + 1
                     if qso_band in dxcc_counts:
                         if dxcc_counts[qso_band] == 0:
                             challenge = 1
@@ -298,7 +319,8 @@ def crunch_data(qso_list):
                 bin_dict['ffma'] += ffma
                 bin_dict['vucc'] += vucc
                 bin_dict[qso_band] += 1
-                bin_dict[mode] += 1
+                bin_dict[lotw_mode_group] += 1
+                bin_dict['qso_mode_' + qso_mode] += 1
                 bin_dict['challenge_' + qso_band] += challenge
 
                 total_counts['worked'] += 1
@@ -311,8 +333,8 @@ def crunch_data(qso_list):
                 if qso_band != '':
                     total_counts['challenge_' + qso_band] += challenge
                     total_counts[qso_band] += 1
-                    total_counts[f'{qso_band}_{mode}'] += 1
-                total_counts[mode] += 1
+                    total_counts[f'{qso_band}_{lotw_mode_group}'] += 1
+                total_counts[lotw_mode_group] += 1
 
                 if last_date is None or qdate > last_date:
                     last_date = qdate
@@ -483,12 +505,19 @@ def draw_charts(qso_list, callsign, start_date=None, end_date=None):
                                    start_date=start_date,
                                    end_date=end_date)
 
-    print('drawing QSO Rate by Mode chart')
-    qso_charts.QSOsByModeRateChart(bin_data,
-                                   callsign + ' QSO Rate by Mode',
-                                   file_callsign + '_qsos_mode_rate.png',
-                                   start_date=start_date,
-                                   end_date=end_date)
+    print('drawing QSO Rate by LoTW Mode Group chart')
+    qso_charts.QSOsByAdifModeRateChart(bin_data,
+                                       callsign + ' QSO Rate by LoTW Mode Group',
+                                       file_callsign + '_qsos_lotw_mode_group_rate.png',
+                                       start_date=start_date,
+                                       end_date=end_date)
+
+    print('drawing QSO Rate by QSO Mode chart')
+    qso_charts.QSOsByQSOModeRateChart(bin_data,
+                                       callsign + ' QSO Rate by Mode',
+                                       file_callsign + '_qsos_mode_rate.png',
+                                       start_date=start_date,
+                                       end_date=end_date)
 
     print('drawing Grid Squares Confirmed map')
     qso_charts.QSOsMap(qso_list,

@@ -17,11 +17,15 @@ and no type data is emitted when new adif is created.
 you probably should not use this.  "it works for me."
 """
 
-BANDS = ['2190M', '630M', '560M', '160M',
+BANDS = ('2190M', '630M', '560M', '160M',
          '80M', '60M', '40M', '30M', '20M', '17M', '15M', '12M', '10M',
-         '6M', '2M', '1.25M', '70CM']
+         '6M', '2M', '1.25M', '70CM')
 
-MODES = ['CW', 'DATA', 'IMAGE', 'PHONE']
+LOTW_MODE_GROUPS = ('CW', 'DATA', 'IMAGE', 'PHONE')
+QSO_MODES = ('AM', 'CW', 'DIGITALVOICE', 'FM',
+             'FT8', 'JT65', 'JT9', 'MFSK',
+             'MSK144', 'PSK31', 'PSK63', 'RTTY',
+             'RTTYM', 'SSB', 'SSTV', 'UNKNOWN')  # 16 values.
 
 """
 dict of DXCC countries.

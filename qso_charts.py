@@ -463,9 +463,9 @@ class QSOsByBandRateChart(BinnedQSOChart):
         self.save_chart()
 
 
-class QSOsByModeRateChart(BinnedQSOChart):
+class QSOsByAdifModeRateChart(BinnedQSOChart):
     def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
-        logging.info(f'drawing QSOsByModeRateChart "{title}" to {filename}.')
+        logging.info(f'drawing QSOsByAdifModeRateChart "{title}" to {filename}.')
         # calculate some data before setting up the chart...
         colors = ['r', 'g', 'c', 'b']
         filtered = [
@@ -475,7 +475,7 @@ class QSOsByModeRateChart(BinnedQSOChart):
             and (end_date is None or bin_dict['datetime'].date() <= end_date)
         ]
         plot_dates = [np.datetime64(bin_dict['datetime'].date()) for bin_dict in filtered]
-        series = {mode: [bin_dict[mode] for bin_dict in filtered] for mode in adif.MODES}
+        series = {mode: [bin_dict[mode] for bin_dict in filtered] for mode in adif.LOTW_MODE_GROUPS}
         plot_dates, series = coarsen_bins(plot_dates, series)
 
         if plot_dates:
@@ -490,9 +490,65 @@ class QSOsByModeRateChart(BinnedQSOChart):
 
         # stacked bars: one fill_between (single PolyCollection) per mode
         offset = np.zeros(len(plot_dates))
-        for i in range(0, len(adif.MODES)):
-            values = series[adif.MODES[i]]
-            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=colors[i], label=adif.MODES[i])
+        for i in range(0, len(adif.LOTW_MODE_GROUPS)):
+            values = series[adif.LOTW_MODE_GROUPS[i]]
+            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=colors[i], label=adif.LOTW_MODE_GROUPS[i])
+            offset += values
+
+        legend = self.ax.legend(loc='upper left', numpoints=1, facecolor=BG, edgecolor=FG)
+        for text in legend.get_texts():
+            text.set_color(FG)
+
+        self.save_chart()
+
+class QSOsByQSOModeRateChart(BinnedQSOChart):
+    def __init__(self, bin_data, title, filename=None, start_date=None, end_date=None):
+        logging.info(f'drawing QSOsByQSOModeRateChart "{title}" to {filename}.')
+        colors = [
+            "#1f77b4",  # Muted Blue
+            "#ff7f0e",  # Safety Orange
+            "#2ca02c",  # Cooked Asparagus Green
+            "#d62728",  # Brick Red
+            "#9467bd",  # Muted Purple
+            "#8c564b",  # Chestnut Brown
+            "#e377c2",  # Raspberry Yogurt Pink
+            "#7f7f7f",  # Middle Gray
+            "#bcbd22",  # Curry Yellow-Green
+            "#17becf",  # Blue-Teal
+            "#000080",  # Navy
+            "#ff1493",  # Deep Pink
+            "#008080",  # Dark Teal
+            "#ffd700",  # Gold
+            "#4b0082",  # Indigo
+            "#ff6347",  # Tomato
+        ]
+
+        # calculate some data before setting up the chart...
+        filtered = [
+            bin_dict
+            for bin_dict in bin_data.data
+            if (start_date is None or bin_dict['datetime'].date() >= start_date)
+            and (end_date is None or bin_dict['datetime'].date() <= end_date)
+        ]
+        plot_dates = [np.datetime64(bin_dict['datetime'].date()) for bin_dict in filtered]
+        series = {mode: [bin_dict['qso_mode_' + mode] for bin_dict in filtered] for mode in adif.QSO_MODES}
+        plot_dates, series = coarsen_bins(plot_dates, series)
+
+        if plot_dates:
+            totals = np.zeros(len(plot_dates))
+            for values in series.values():
+                totals += values
+            maxy = int(totals.max())
+        else:
+            maxy = 0
+
+        super().__init__(bin_data, title, filename, start_date, end_date, maxy)
+
+        # stacked bars: one fill_between (single PolyCollection) per mode
+        offset = np.zeros(len(plot_dates))
+        for i in range(0, len(adif.QSO_MODES)):
+            values = series[adif.QSO_MODES[i]]
+            self.ax.fill_between(plot_dates, offset, offset + values, step='mid', color=colors[i], label=adif.QSO_MODES[i])
             offset += values
 
         legend = self.ax.legend(loc='upper left', numpoints=1, facecolor=BG, edgecolor=FG)
